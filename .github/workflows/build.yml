@@ -1,0 +1,60 @@
+name: Build LocalDevVPN IPA (fake-signed)
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+jobs:
+    build:
+        runs-on: macos-latest
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Install ldid
+              run: brew install ldid
+
+            - name: Build Xcode Archive
+              run: |
+                  xcodebuild archive \
+                    -project LocalDevVPN.xcodeproj \
+                    -scheme LocalDevVPN \
+                    -destination 'generic/platform=iOS' \
+                    -archivePath build/LocalDevVPN.xcarchive \
+                    CODE_SIGN_IDENTITY="" \
+                    CODE_SIGNING_REQUIRED=NO \
+                    CODE_SIGNING_ALLOWED=NO
+
+            - name: Create Payload directory
+              run: mkdir -p Payload
+
+            - name: Copy App to Payload
+              run: cp -R build/LocalDevVPN.xcarchive/Products/Applications/LocalDevVPN.app Payload/LocalDevVPN.app
+
+            - name: Find and Fake-sign App Extension
+              run: |
+                  APPEX_PATH=$(find Payload/LocalDevVPN.app/PlugIns -name "*.appex" | head -n 1)
+                  if [ -z "$APPEX_PATH" ]; then
+                    echo "Error: App Extension (.appex) not found in PlugIns directory."
+                    exit 1
+                  fi
+                  echo "Found App Extension at: $APPEX_PATH"
+                  ldid -S"${GITHUB_WORKSPACE}/TunnelProv/TunnelProv.entitlements" "$APPEX_PATH/$(basename "$APPEX_PATH" .appex)"
+                  echo "Fake-signed App Extension."
+
+            - name: Fake-sign Main App Bundle
+              run: |
+                  APP_BINARY_PATH="Payload/LocalDevVPN.app/LocalDevVPN"
+                  ldid -S"${GITHUB_WORKSPACE}/LocalDevVPN/LocalDevVPN.entitlements" "$APP_BINARY_PATH"
+                  echo "Fake-signed Main App Bundle."
+
+            - name: Create IPA
+              run: zip -r ./LocalDevVPN-custom.ipa Payload
+
+            - name: Upload IPA Artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: LocalDevVPN-custom-ipa
+                  path: LocalDevVPN-custom.ipa
