@@ -7,11 +7,20 @@ on:
 
 jobs:
     build:
-        runs-on: macos-latest
+        runs-on: macos-15
 
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
+
+            - name: Select newest Xcode
+              run: |
+                  ls -d /Applications/Xcode*.app 2>/dev/null || true
+                  newest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+                  if [ -n "$newest" ]; then
+                    sudo xcode-select -s "$newest/Contents/Developer"
+                  fi
+                  xcodebuild -version
 
             - name: Install ldid
               run: brew install ldid
